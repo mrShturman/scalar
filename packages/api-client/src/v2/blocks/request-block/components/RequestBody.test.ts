@@ -2075,16 +2075,8 @@ describe('RequestBody', () => {
     }
   })
 
-  it('appends OpenAPI-defined content types to the dropdown and includes the built-in Other option', async () => {
-    const requestBody: RequestBodyObject = {
-      content: {
-        'application/json': { schema: { type: 'object' } },
-        'text/csv': { schema: { type: 'string' } },
-        'application/vnd.api+json': { schema: { type: 'object' } },
-      },
-    }
-
-    const wrapper = mount(RequestBody, {
+  const mountWithListbox = (requestBody: RequestBodyObject | undefined) =>
+    mount(RequestBody, {
       props: {
         ...defaultProps,
         requestBody,
@@ -2123,96 +2115,72 @@ describe('RequestBody', () => {
       },
     })
 
+  const getOptions = async (requestBody: RequestBodyObject | undefined) => {
+    const wrapper = mountWithListbox(requestBody)
     await nextTick()
 
     const listbox = wrapper.findComponent({ name: 'ScalarListbox' })
     expect(listbox.exists()).toBe(true)
 
-    const options = listbox.props('options') as Array<{ id: string; label: string }>
+    return listbox.props('options') as Array<{ id: string; label: string }>
+  }
 
-    // Built-in options must come first.
-    expect(options[0]).toEqual({ id: 'multipart/form-data', label: 'Multipart Form' })
-
-    const otherOption = options.find((o) => o.id === 'other')
-    expect(otherOption).toEqual({ id: 'other', label: 'Other' })
-
-    // OpenAPI-defined types that are not built-in must be appended at the bottom, in spec order,
-    // using the MIME essence (no charset or other parameters) as the label.
-    const ids = options.map((o) => o.id)
-    const csvIndex = ids.indexOf('text/csv')
-    const vendorIndex = ids.indexOf('application/vnd.api+json')
-    const noneIndex = ids.indexOf('none')
-    expect(csvIndex).toBeGreaterThan(noneIndex)
-    expect(vendorIndex).toBeGreaterThan(csvIndex)
-    expect(options[csvIndex]).toEqual({ id: 'text/csv', label: 'text/csv' })
-    expect(options[vendorIndex]).toEqual({
-      id: 'application/vnd.api+json',
-      label: 'application/vnd.api+json',
+  it('only offers the content types declared on the request body, in spec order', async () => {
+    const options = await getOptions({
+      required: true,
+      content: {
+        'application/json': { schema: { type: 'object' } },
+        'application/xml': { schema: { type: 'object' } },
+      },
     })
 
-    // Built-in content types from the spec must not be duplicated.
-    expect(ids.filter((id) => id === 'application/json')).toHaveLength(1)
+    expect(options).toEqual([
+      { id: 'application/json', label: 'JSON' },
+      { id: 'application/xml', label: 'XML' },
+    ])
   })
 
-  it('uses MIME essence for extra option labels and skips extras whose essence matches a built-in', async () => {
+  it('adds the None option when the request body is optional', async () => {
+    const options = await getOptions({
+      content: {
+        'application/json': { schema: { type: 'object' } },
+        'text/csv': { schema: { type: 'string' } },
+        'application/vnd.api+json': { schema: { type: 'object' } },
+      },
+    })
+
+    expect(options).toEqual([
+      { id: 'application/json', label: 'JSON' },
+      { id: 'text/csv', label: 'text/csv' },
+      { id: 'application/vnd.api+json', label: 'application/vnd.api+json' },
+      { id: 'none', label: 'None' },
+    ])
+  })
+
+  it('uses the friendly built-in label or the MIME essence for declared types with parameters', async () => {
     const jsonWithCharset = 'application/json; charset=utf-8'
     const csvWithCharset = 'text/csv; charset=utf-8'
 
-    const requestBody: RequestBodyObject = {
+    const options = await getOptions({
+      required: true,
       content: {
         [jsonWithCharset]: { schema: { type: 'object' } },
         [csvWithCharset]: { schema: { type: 'string' } },
       },
-    }
-
-    const wrapper = mount(RequestBody, {
-      props: {
-        ...defaultProps,
-        requestBody,
-      },
-      global: {
-        stubs: {
-          ScalarButton: {
-            template: '<button><slot /></button>',
-            props: ['variant', 'size', 'fullWidth'],
-          },
-          ScalarIcon: true,
-          ScalarListbox: {
-            name: 'ScalarListbox',
-            template: '<div><slot /></div>',
-            props: ['modelValue', 'options', 'teleport'],
-            emits: ['update:modelValue'],
-          },
-          CollapsibleSection: {
-            template: '<div><slot name="title" /><slot /></div>',
-          },
-          DataTable: {
-            template: '<div><slot /></div>',
-          },
-          DataTableHeader: {
-            template: '<div><slot /></div>',
-          },
-          DataTableRow: {
-            template: '<div><slot /></div>',
-          },
-          CodeInput: {
-            template: '<div data-testid="code-input"></div>',
-            props: ['modelValue', 'language', 'environment'],
-            emits: ['update:modelValue'],
-          },
-        },
-      },
     })
 
-    await nextTick()
+    expect(options).toEqual([
+      { id: jsonWithCharset, label: 'JSON' },
+      { id: csvWithCharset, label: 'text/csv' },
+    ])
+  })
 
-    const listbox = wrapper.findComponent({ name: 'ScalarListbox' })
-    const options = listbox.props('options') as Array<{ id: string; label: string }>
+  it('offers all built-in content types when the request body declares none', async () => {
+    const options = await getOptions({ content: {} })
 
-    expect(options.some((o) => o.id === jsonWithCharset)).toBe(false)
-
-    const csvOption = options.find((o) => o.id === csvWithCharset)
-    expect(csvOption).toEqual({ id: csvWithCharset, label: 'text/csv' })
+    expect(options[0]).toEqual({ id: 'multipart/form-data', label: 'Multipart Form' })
+    expect(options.find((o) => o.id === 'other')).toEqual({ id: 'other', label: 'Other' })
+    expect(options.find((o) => o.id === 'none')).toEqual({ id: 'none', label: 'None' })
   })
 
   it('shows the friendly built-in label when the stored selection uses a MIME type with parameters', async () => {

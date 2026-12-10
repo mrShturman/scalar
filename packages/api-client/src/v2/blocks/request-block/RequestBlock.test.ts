@@ -690,6 +690,86 @@ describe('RequestBlock', () => {
     })
   })
 
+  describe('Content-Type header', () => {
+    const operation = {
+      requestBody: {
+        required: true,
+        content: {
+          'application/json': { schema: { type: 'object' } },
+          'application/xml': { schema: { type: 'object' } },
+        },
+      },
+    } satisfies OperationObject
+
+    const getHeaders = (wrapper: VueWrapper) => {
+      const headers = wrapper.findAllComponents(RequestParams).find((section) => section.props('title') === 'Headers')
+      if (!headers) {
+        throw new Error('Missing headers section')
+      }
+      return headers
+    }
+
+    it('offers the declared request body content types on the Content-Type row', () => {
+      const wrapper = mount(RequestBlock, {
+        props: {
+          ...defaultProps,
+          method: 'post',
+          operation,
+          defaultHeaders: { 'Content-Type': 'application/json', Accept: '*/*' },
+        },
+      })
+
+      const rows = getHeaders(wrapper).props('rows') as TableRow[]
+      expect(rows.find((row) => row.name === 'Content-Type')?.presetOptions).toEqual([
+        'application/json',
+        'application/xml',
+      ])
+      expect(rows.find((row) => row.name === 'Accept')?.presetOptions).toBeUndefined()
+    })
+
+    it('keeps the Content-Type row read-only when the body declares a single content type', () => {
+      const wrapper = mount(RequestBlock, {
+        props: {
+          ...defaultProps,
+          method: 'post',
+          operation: { requestBody: { content: { 'application/json': { schema: { type: 'object' } } } } },
+          defaultHeaders: { 'Content-Type': 'application/json' },
+        },
+      })
+
+      const rows = getHeaders(wrapper).props('rows') as TableRow[]
+      expect(rows.find((row) => row.name === 'Content-Type')?.presetOptions).toBeUndefined()
+    })
+
+    it('switches the request body content type when a Content-Type is picked', () => {
+      const eventBus = createWorkspaceEventBus()
+      const fn = vi.fn()
+      eventBus.on('operation:update:requestBody:contentType', fn)
+      const wrapper = mount(RequestBlock, {
+        props: {
+          ...defaultProps,
+          method: 'post',
+          eventBus,
+          operation,
+          defaultHeaders: { Accept: '*/*', 'Content-Type': 'application/json' },
+        },
+      })
+      fn.mockReset()
+
+      const headers = getHeaders(wrapper)
+      headers.vm.$emit('selectPreset', 1, 'application/xml')
+      expect(fn).toHaveBeenCalledWith({
+        payload: { contentType: 'application/xml' },
+        meta: { method: 'post', path: 'http://example.com/foo', exampleKey: 'example-1' },
+      })
+
+      // Presets on any other default header row are ignored
+      fn.mockReset()
+      headers.vm.$emit('selectPreset', 0, 'application/xml')
+      expect(fn).not.toHaveBeenCalled()
+    })
+  })
+
   it('re-emits request body events', () => {
     const eventBus = createWorkspaceEventBus()
     const fn = vi.fn()
