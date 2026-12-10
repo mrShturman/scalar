@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ScalarHotkey } from '@scalar/components/hotkey'
 
-import Computer from '@/assets/computer.ascii?raw'
+import TorgboxLogo from '@/assets/torgbox.ascii?raw'
 import { ScalarAsciiArt } from '@/components/ScalarAsciiArt'
 import { useLocalization } from '@/v2/features/localization'
 import type { ClientLayout } from '@/v2/types/layout'
@@ -53,7 +53,7 @@ const { translate } = useLocalization()
         >{{ translate('apiClient.responseEmpty.poweredByScalarcom') }}</a
       >
       <ScalarAsciiArt
-        :art="Computer"
+        :art="TorgboxLogo"
         class="text-c-3" />
     </div>
 
