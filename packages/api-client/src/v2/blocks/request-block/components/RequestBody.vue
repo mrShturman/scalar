@@ -177,6 +177,27 @@ const localizedContentTypes = computed(() => ({
 }))
 
 const contentTypeOptions = computed<{ id: string; label: string }[]>(() => {
+  /**
+   * When the operation declares its accepted media types (`requestBody.content`, which is what
+   * `@ApiConsumes` from `@nestjs/swagger` generates), only offer those instead of every built-in type.
+   */
+  const declared = Object.keys(requestBody?.content ?? {})
+
+  if (declared.length > 0) {
+    const labels: Record<string, string> = localizedContentTypes.value
+    const options = declared.map((type) => {
+      const essence = contentTypeLabel(type)
+      return { id: type, label: labels[type] ?? labels[essence] ?? essence }
+    })
+
+    // An optional body can still be sent empty.
+    if (!requestBody?.required) {
+      options.push({ id: 'none', label: localizedContentTypes.value.none })
+    }
+
+    return options
+  }
+
   const builtIn = objectEntries(localizedContentTypes.value).map(
     ([id, label]) => ({
       id,
