@@ -198,6 +198,13 @@ import {
 } from '@/helpers/normalize-configurations'
 import { resolveIntersectingEntry } from '@/helpers/resolve-intersecting-entry'
 import {
+  getFirstEntry,
+  getSinglePageCss,
+  getSinglePageTarget,
+  SINGLE_PAGE_MEDIA_QUERY,
+  withSinglePageExpansion,
+} from '@/helpers/single-page-mode'
+import {
   CLIENT_LAUNCHER_SYMBOL,
   type ClientLoadingStatus,
   REQUEST_BAR_THEME,
@@ -1037,10 +1044,58 @@ const itemsFromWorkspace = computed<TraversedEntry[]>(() => {
   )
 })
 
+/**
+ * Single-page mode: where the sidebar is visible, the content area shows one navigation entry at a
+ * time, only one controller is expanded and scrolling does not change the selection or the anchor.
+ */
+const isSinglePageMode = useMediaQuery(SINGLE_PAGE_MEDIA_QUERY)
+
 /** Initialize the sidebar */
-const sidebarState = createSidebarState<TraversedEntry>(itemsFromWorkspace, {
-  hooks: {},
+const sidebarState = withSinglePageExpansion(
+  createSidebarState<TraversedEntry>(itemsFromWorkspace, {
+    hooks: {},
+  }),
+  () => isSinglePageMode.value,
+)
+
+/** The entry shown in single-page mode, the first entry until something is selected */
+const singlePageEntry = computed(() => {
+  const selected = sidebarState.selectedItem.value
+  return (
+    (selected ? sidebarState.getEntryById(selected) : undefined) ??
+    getFirstEntry(sidebarState.items.value)
+  )
 })
+
+/**
+ * Hides the other content blocks. Only rendered in the browser on wide screens, so server rendering
+ * and hydration stay the same, and the media query inside keeps it inert when the window narrows.
+ */
+const singlePageStyleContent = computed(() =>
+  isMounted.value && isSinglePageMode.value
+    ? escapeCssForStyleTag(
+        getSinglePageCss(getSinglePageTarget(singlePageEntry.value)),
+      )
+    : '',
+)
+
+/**
+ * Scrolling no longer selects the introduction on load, so select it once the navigation is
+ * ready. A link with an anchor selects its own entry and replaces this selection.
+ */
+watch(
+  () => getFirstEntry(sidebarState.items.value),
+  (first) => {
+    if (
+      first &&
+      isSinglePageMode.value &&
+      sidebarState.selectedItem.value === null
+    ) {
+      sidebarState.setSelected(first.id)
+    }
+  },
+  { immediate: true },
+)
 
 /** Recursively set all children of the given items to open */
 const setChildrenOpen = (items: TraversedEntry[]): void => {
@@ -2186,7 +2241,8 @@ const documentStartRef = useTemplateRef<HTMLElement>('documentStartRef')
 
 /** Handle an intersecting navigation item event */
 eventBus.on('intersecting:nav-item', ({ id: intersectingId }) => {
-  if (!intersectionEnabled.value) {
+  // In single-page mode only navigation changes the selection and the anchor, scrolling does not
+  if (!intersectionEnabled.value || isSinglePageMode.value) {
     return
   }
 
@@ -2749,6 +2805,11 @@ const sidebarCta = computed((): SidebarCta => {
       :is="'style'"
       :data-scalar-registered-theme="activeRegisteredTheme?.slug"
       v-html="styleContent" />
+    <component
+      :is="'style'"
+      v-if="singlePageStyleContent"
+      data-scalar-single-page
+      v-html="singlePageStyleContent" />
     <!-- eslint-enable vue/no-v-text-v-html-on-component -->
     <!-- Localhost only, in a single conditional so a hosted root gains one placeholder at most -->
     <template v-if="isShell">
